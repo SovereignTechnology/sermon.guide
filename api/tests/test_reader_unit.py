@@ -261,7 +261,10 @@ def test_chunks_start_windows_into_the_tail(
     assert [c["chunk_index"] for c in response.json()["chunks"]] == [145, 146, 147, 148, 149]
 
 
-@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": -5}, {"start": -1}])
+@pytest.mark.parametrize(
+    "params",
+    [{"limit": 0}, {"limit": -5}, {"start": -1}, {"start": 2**31}],
+)
 def test_chunks_malformed_window_params_422(
     monkeypatch: pytest.MonkeyPatch,
     client: TestClient,
@@ -277,6 +280,23 @@ def test_chunks_malformed_window_params_422(
         response = client.get(f"/books/{book_id}/chunks", params=params)
 
     assert response.status_code == 422
+
+
+def test_chunks_start_at_int32_max_is_empty_200(
+    monkeypatch: pytest.MonkeyPatch,
+    client: TestClient,
+    fake_user: _FakeUser,
+) -> None:
+    # The largest value the int32 chunk_index column holds is still a
+    # valid (past-the-end) start; one more is a 422, never a DB 500.
+    book_id, session = _owned_book(fake_user, chunk_count=150)
+    _wire_session(monkeypatch, session)
+
+    with client:
+        response = client.get(f"/books/{book_id}/chunks", params={"start": 2**31 - 1})
+
+    assert response.status_code == 200
+    assert response.json()["chunks"] == []
 
 
 # --- the 404 matrix: no existence oracle on /chunks or /position --------------
@@ -440,6 +460,7 @@ def test_position_put_smuggled_field_is_422(
     "body",
     [
         {"chunk_index": -1},
+        {"chunk_index": 2**31},
         {"chunk_index": 3, "offset_ratio": 1.5},
         {"chunk_index": 3, "offset_ratio": -0.1},
         {},

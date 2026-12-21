@@ -66,6 +66,10 @@ router = APIRouter(prefix="/books", tags=["reader"])
 DEFAULT_WINDOW = 40
 MAX_WINDOW = 100
 
+# ``chunks.chunk_index`` and ``reading_positions.chunk_index`` are int32
+# columns: a larger value would be a database error (500), so it is a 422.
+INT32_MAX = 2**31 - 1
+
 
 class ChunkItem(BaseModel):
     chunk_index: int
@@ -98,7 +102,7 @@ class PositionUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    chunk_index: int = Field(ge=0)
+    chunk_index: int = Field(ge=0, le=INT32_MAX)
     offset_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
@@ -226,7 +230,7 @@ async def get_chunk_window(
     book_id: str,
     current_user: CurrentUserDep,
     session: SessionDep,
-    start: Annotated[int, Query(ge=0)] = 0,
+    start: Annotated[int, Query(ge=0, le=INT32_MAX)] = 0,
     limit: Annotated[int, Query(ge=1)] = DEFAULT_WINDOW,
 ) -> ChunkWindowResponse:
     """A window of the book's chunks, ``chunk_index`` ascending.
