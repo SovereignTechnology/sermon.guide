@@ -88,11 +88,13 @@ export function isDirty(lastSaved: EditorSnapshot | null, next: EditorSnapshot):
  * nothing extra is ever sent. The scope arrays carry the CURRENT scope on every
  * save (not only when changed), so a content-only edit replays the unchanged
  * scope — an idempotent no-op server-side (the API re-clamps it), never a wipe.
+ * An empty title is left out: the API rejects "" with a 422 for the whole
+ * request, which would lose the content too. Without it the stored title stays.
  */
 export function buildPatchBody(snapshot: EditorSnapshot, baseUpdatedAt: string): DocumentPatch {
   return {
     base_updated_at: baseUpdatedAt,
-    title: snapshot.title,
+    ...(snapshot.title === "" ? {} : { title: snapshot.title }),
     content: snapshot.content,
     scope_book_ids: snapshot.scopeBookIds,
     scope_collection_ids: snapshot.scopeCollectionIds,
