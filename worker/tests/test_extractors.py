@@ -21,7 +21,9 @@ extractor returns raw HTML, encoded gibberish, or an empty string.
 
 from __future__ import annotations
 
+import codecs
 import string
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -88,6 +90,69 @@ def test_detect_rejects_unknown_format(tmp_path: Path) -> None:
 def test_detect_missing_file_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         detect(tmp_path / "does-not-exist.epub")
+
+
+def test_epub_keeps_text_outside_elements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Text placed directly in `<body>` survives, a BOM doesn't, and UTF-16 is decoded."""
+    from extractors.epub import to_markdown
+
+    container = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+        '<rootfiles><rootfile full-path="content.opf"'
+        ' media-type="application/oebps-package+xml"/></rootfiles></container>'
+    )
+    opf = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
+        '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        '<dc:identifier id="id">bare-text</dc:identifier>'
+        "<dc:title>Bare text</dc:title><dc:language>en</dc:language></metadata>"
+        "<manifest>"
+        '<item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c3" href="c3.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c4" href="c4.xhtml" media-type="application/xhtml+xml"/>'
+        '</manifest><spine><itemref idref="c1"/><itemref idref="c2"/>'
+        '<itemref idref="c3"/><itemref idref="c4"/></spine></package>'
+    )
+    page = (
+        '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Chapter</title></head>'
+        "<body>{}</body></html>"
+    )
+    chapter_1 = page.format(
+        "In the beginning God created the heaven and the earth.<br/>"
+        "And the earth was without form.<p>Second paragraph.</p>"
+    )
+    chapter_2 = page.format("Only bare text in this chapter.")
+    chapter_3 = page.format("<p>Little-endian UTF-16.</p>")
+    chapter_4 = page.format("<p>Big-endian UTF-16.</p>")
+
+    # Built by hand: epub.write_epub would itself drop the bare text.
+    book = tmp_path / "book.epub"
+    with zipfile.ZipFile(book, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip")
+        archive.writestr("META-INF/container.xml", container)
+        archive.writestr("content.opf", opf)
+        archive.writestr("c1.xhtml", chapter_1.encode("utf-8"))
+        archive.writestr("c2.xhtml", chapter_2.encode("utf-8-sig"))
+        archive.writestr("c3.xhtml", codecs.BOM_UTF16_LE + chapter_3.encode("utf-16-le"))
+        archive.writestr("c4.xhtml", codecs.BOM_UTF16_BE + chapter_4.encode("utf-16-be"))
+
+    def passthrough(source: str, **_kwargs: object) -> str:
+        return source
+
+    monkeypatch.setattr("extractors.epub.pypandoc.convert_text", passthrough)
+    text = to_markdown(book)
+
+    assert "In the beginning God created the heaven and the earth." in text
+    assert "And the earth was without form." in text
+    assert "Second paragraph." in text
+    assert "Only bare text in this chapter." in text
+    assert "Little-endian UTF-16." in text
+    assert "Big-endian UTF-16." in text
+    assert "\ufeff" not in text
+    assert "\x00" not in text
 
 
 @pytest.mark.skipif(not EPUB_SAMPLE.exists(), reason="no EPUB sample in worker/tests/samples/")
