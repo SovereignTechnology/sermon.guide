@@ -21,6 +21,7 @@ extractor returns raw HTML, encoded gibberish, or an empty string.
 
 from __future__ import annotations
 
+import codecs
 import string
 import zipfile
 from pathlib import Path
@@ -92,7 +93,7 @@ def test_detect_missing_file_raises(tmp_path: Path) -> None:
 
 
 def test_epub_keeps_text_outside_elements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Text placed directly in `<body>` survives, and a chapter's BOM doesn't."""
+    """Text placed directly in `<body>` survives, a BOM doesn't, and UTF-16 is decoded."""
     from extractors.epub import to_markdown
 
     container = (
@@ -110,7 +111,10 @@ def test_epub_keeps_text_outside_elements(tmp_path: Path, monkeypatch: pytest.Mo
         "<manifest>"
         '<item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>'
         '<item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/>'
-        '</manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>'
+        '<item id="c3" href="c3.xhtml" media-type="application/xhtml+xml"/>'
+        '<item id="c4" href="c4.xhtml" media-type="application/xhtml+xml"/>'
+        '</manifest><spine><itemref idref="c1"/><itemref idref="c2"/>'
+        '<itemref idref="c3"/><itemref idref="c4"/></spine></package>'
     )
     page = (
         '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Chapter</title></head>'
@@ -121,6 +125,8 @@ def test_epub_keeps_text_outside_elements(tmp_path: Path, monkeypatch: pytest.Mo
         "And the earth was without form.<p>Second paragraph.</p>"
     )
     chapter_2 = page.format("Only bare text in this chapter.")
+    chapter_3 = page.format("<p>Little-endian UTF-16.</p>")
+    chapter_4 = page.format("<p>Big-endian UTF-16.</p>")
 
     # Built by hand: epub.write_epub would itself drop the bare text.
     book = tmp_path / "book.epub"
@@ -130,6 +136,8 @@ def test_epub_keeps_text_outside_elements(tmp_path: Path, monkeypatch: pytest.Mo
         archive.writestr("content.opf", opf)
         archive.writestr("c1.xhtml", chapter_1.encode("utf-8"))
         archive.writestr("c2.xhtml", chapter_2.encode("utf-8-sig"))
+        archive.writestr("c3.xhtml", codecs.BOM_UTF16_LE + chapter_3.encode("utf-16-le"))
+        archive.writestr("c4.xhtml", codecs.BOM_UTF16_BE + chapter_4.encode("utf-16-be"))
 
     def passthrough(source: str, **_kwargs: object) -> str:
         return source
@@ -141,7 +149,10 @@ def test_epub_keeps_text_outside_elements(tmp_path: Path, monkeypatch: pytest.Mo
     assert "And the earth was without form." in text
     assert "Second paragraph." in text
     assert "Only bare text in this chapter." in text
+    assert "Little-endian UTF-16." in text
+    assert "Big-endian UTF-16." in text
     assert "\ufeff" not in text
+    assert "\x00" not in text
 
 
 @pytest.mark.skipif(not EPUB_SAMPLE.exists(), reason="no EPUB sample in worker/tests/samples/")

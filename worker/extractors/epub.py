@@ -14,6 +14,7 @@ leakage Tika introduces (see ARCHITECTURE.md §2).
 
 from __future__ import annotations
 
+import codecs
 from pathlib import Path
 
 import pypandoc
@@ -36,7 +37,10 @@ def to_markdown(path: str | Path) -> str:
             continue
         # Not get_content(): it rebuilds the page from the body's child elements
         # and drops any text before the first one. "-sig" strips a leading BOM.
-        html_chunks.append(item.content.decode("utf-8-sig", errors="replace"))
+        # EPUB also allows UTF-16, which always starts with its own BOM.
+        content: bytes = item.content
+        is_utf16 = content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+        html_chunks.append(content.decode("utf-16" if is_utf16 else "utf-8-sig", errors="replace"))
 
     html = "\n\n".join(html_chunks)
     markdown: str = pypandoc.convert_text(html, to="gfm", format="html")
