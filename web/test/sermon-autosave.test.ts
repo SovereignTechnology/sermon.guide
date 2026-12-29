@@ -99,6 +99,15 @@ describe("buildPatchBody", () => {
     expect(body.scope_book_ids).toEqual(["book-1"]);
     expect(body.scope_collection_ids).toEqual(["coll-1"]);
   });
+
+  it("leaves out an empty title but still sends everything else", () => {
+    const body = buildPatchBody(snap("", "x", ["book-1"], ["coll-1"]), "2026-06-15T10:00:00Z");
+    expect(body).not.toHaveProperty("title");
+    expect(body.base_updated_at).toBe("2026-06-15T10:00:00Z");
+    expect(body.content).toEqual(doc("x"));
+    expect(body.scope_book_ids).toEqual(["book-1"]);
+    expect(body.scope_collection_ids).toEqual(["coll-1"]);
+  });
 });
 
 describe("serializedByteLength", () => {
