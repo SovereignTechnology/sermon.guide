@@ -34,8 +34,9 @@ def to_markdown(path: str | Path) -> str:
         item = items_by_id.get(item_id)
         if item is None:
             continue
-        content: bytes = item.get_content()
-        html_chunks.append(content.decode("utf-8", errors="replace"))
+        # Not get_content(): it rebuilds the page from the body's child elements
+        # and drops any text before the first one. "-sig" strips a leading BOM.
+        html_chunks.append(item.content.decode("utf-8-sig", errors="replace"))
 
     html = "\n\n".join(html_chunks)
     markdown: str = pypandoc.convert_text(html, to="gfm", format="html")
